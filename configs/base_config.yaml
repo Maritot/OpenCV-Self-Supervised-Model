@@ -1,0 +1,15 @@
+dataset:
+  name: "RELLIS-3D"
+  root_dir: "data/rellis3d"
+  image_size: [448, 448] # (height, width) divisible by 14
+  num_classes: 20
+  num_traversability_classes: 3
+  ignore_index: 255
+  test_sequence: "00003"
+  fractions: [1.0, 0.25, 0.10, 0.05]
+
+system:
+  device: "auto" # 'cuda', 'cpu', or 'auto'
+  num_workers: 2
+  seed: 42
+  runs_dir: "runs"

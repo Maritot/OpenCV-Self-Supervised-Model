@@ -1,0 +1,20 @@
+model:
+  name: "DINOv2_Segmentor"
+  backbone: "dinov2_vits14" # or 'dinov2_vitb14'
+  freeze_backbone: true
+  decoder_type: "mlp" # 'linear' or 'mlp'
+  num_classes: 20
+
+training:
+  batch_size: 8
+  epochs: 25
+  optimizer:
+    name: "AdamW"
+    lr: 0.0005
+    weight_decay: 0.01
+  loss:
+    name: "CombinedSegmentationLoss"
+    dice_weight: 0.5
+  scheduler:
+    name: "CosineAnnealingLR"
+    min_lr: 0.00001

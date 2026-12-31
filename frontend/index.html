@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <title>Off-Road Traversability Tester | Self-Supervised Scene Understanding</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">SSL</span>
+        <div>
+          <h1>Off-Road Visual Traversability Lab</h1>
+          <p class="subtitle">Test DINOv2 Self-Supervised vs. Supervised Scene Understanding on any terrain image</p>
+        </div>
+      </div>
+      <div class="status-chips" aria-label="Runtime environment">
+        <span class="chip" id="device-chip">Device: Checking…</span>
+        <span class="chip" id="resolution-chip">Input: 448 × 448</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" class="workspace-grid">
+    <!-- Left Control Panel -->
+    <aside class="control-panel" aria-label="Test image and model controls">
+      <form id="inference-form" aria-labelledby="controls-heading" novalidate>
+        <h2 id="controls-heading">1. Input Test Image</h2>
+
+        <div class="upload-group">
+          <input
+            type="file"
+            id="image-input"
+            name="file"
+            accept="image/*"
+            class="visually-hidden"
+            aria-describedby="upload-help"
+            required
+          >
+          <label for="image-input" id="dropzone" class="dropzone">
+            <svg class="upload-icon" aria-hidden="true" viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+            <span class="dropzone-title" id="dropzone-title">Choose a test image or drop it here</span>
+            <span class="dropzone-hint" id="upload-help">Supports JPG, PNG, WebP. You can also paste an image (Ctrl+V).</span>
+          </label>
+
+          <div id="preview-card" class="preview-card" hidden>
+            <img id="input-preview" src="" alt="Selected test terrain preview" width="448" height="448">
+            <div class="preview-meta">
+              <span id="preview-filename" class="preview-name">image.jpg</span>
+              <button type="button" id="clear-image-btn" class="btn-secondary btn-compact">Change image</button>
+            </div>
+          </div>
+        </div>
+
+        <section class="samples-section" aria-labelledby="samples-heading" id="samples-section" hidden>
+          <h3 id="samples-heading">Or load a sample RELLIS-3D frame</h3>
+          <div id="sample-list" class="sample-list"></div>
+        </section>
+
+        <hr class="divider">
+
+        <h2>2. Model &amp; Inference Settings</h2>
+
+        <fieldset class="fieldset-group">
+          <legend>Model Architecture</legend>
+          <label class="radio-option" for="model-dinov2">
+            <input type="radio" id="model-dinov2" name="model_type" value="dinov2" checked>
+            <span>
+              <strong>DINOv2 Self-Supervised (ViT-S/14)</strong>
+              <small>Frozen SSL representation + MLP decoder</small>
+            </span>
+          </label>
+          <label class="radio-option" for="model-supervised">
+            <input type="radio" id="model-supervised" name="model_type" value="supervised">
+            <span>
+              <strong>Supervised Baseline (DeepLabV3+)</strong>
+              <small>ResNet-50 backbone baseline</small>
+            </span>
+          </label>
+        </fieldset>
+
+        <div class="field-group">
+          <label for="checkpoint-select">Trained Checkpoint</label>
+          <select id="checkpoint-select" name="checkpoint_path" aria-describedby="checkpoint-help">
+            <option value="">Auto-select default best_model.pth</option>
+          </select>
+          <span id="checkpoint-help" class="field-hint">Automatically filters or loads the selected model weights.</span>
+        </div>
+
+        <div class="field-group">
+          <div class="range-header">
+            <label for="alpha-range">Overlay Opacity</label>
+            <output id="alpha-value" for="alpha-range">55%</output>
+          </div>
+          <input type="range" id="alpha-range" name="alpha" min="0" max="100" value="55">
+        </div>
+
+        <div class="field-group">
+          <div class="range-header">
+            <label for="uncertainty-range">Risk Escalation Threshold</label>
+            <output id="uncertainty-value" for="uncertainty-range">0.65</output>
+          </div>
+          <input type="range" id="uncertainty-range" name="uncertainty_threshold" min="10" max="95" value="65" aria-describedby="uncertainty-help">
+          <span id="uncertainty-help" class="field-hint">Pixels with normalized entropy above this threshold are flagged as Uncertain / Risk.</span>
+        </div>
+
+        <div class="submit-block">
+          <button type="submit" id="submit-btn" class="btn-primary">
+            Run Traversability Analysis
+          </button>
+          <progress id="inference-progress" aria-label="Running traversability inference" hidden></progress>
+        </div>
+
+        <!-- Centralized Accessible Status & Error Announcements -->
+        <div id="status-region" class="status-banner" role="status" aria-live="polite" hidden></div>
+        <div id="error-region" class="error-banner" role="alert" aria-live="assertive" hidden></div>
+      </form>
+    </aside>
+
+    <!-- Right Results Panel -->
+    <section class="results-panel" aria-labelledby="results-heading">
+      <div class="results-header">
+        <h2 id="results-heading" tabindex="-1">Segmentation &amp; Traversability Telemetry</h2>
+        <div id="run-meta" class="run-meta" hidden>
+          <span class="meta-pill" id="meta-model">Model: —</span>
+          <span class="meta-pill" id="meta-latency">Latency: —</span>
+          <span class="meta-pill" id="meta-dims">Size: —</span>
+        </div>
+      </div>
+
+      <!-- Empty State -->
+      <div id="empty-state" class="empty-state">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="48" height="48" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+          <circle cx="8.5" cy="8.5" r="1.5"></circle>
+          <polyline points="21 15 16 10 5 21"></polyline>
+        </svg>
+        <h3>No test image analyzed yet</h3>
+        <p>Upload any off-road or outdoor image on the left (or pick a RELLIS-3D sample) and click <strong>Run Traversability Analysis</strong> to inspect semantic classes, traversable paths, and risk uncertainty.</p>
+      </div>
+
+      <!-- Active Results View -->
+      <div id="results-content" class="results-content" hidden>
+        <!-- Summary KPI Cards -->
+        <div class="kpi-grid" aria-label="Terrain traversability breakdown">
+          <article class="kpi-card kpi-safe">
+            <h3>Traversable</h3>
+            <p class="kpi-value" id="kpi-traversable">0%</p>
+            <p class="kpi-desc">Dirt, grass, asphalt, concrete</p>
+          </article>
+          <article class="kpi-card kpi-danger">
+            <h3>Non-Traversable</h3>
+            <p class="kpi-value" id="kpi-nontrav">0%</p>
+            <p class="kpi-desc">Trees, obstacles, vehicles, sky</p>
+          </article>
+          <article class="kpi-card kpi-risk">
+            <h3>Uncertain / Risk</h3>
+            <p class="kpi-value" id="kpi-uncertain">0%</p>
+            <p class="kpi-desc">Mud, puddles, bushes, high entropy</p>
+          </article>
+          <article class="kpi-card kpi-entropy">
+            <h3>Mean Entropy</h3>
+            <p class="kpi-value" id="kpi-entropy">0.000</p>
+            <p class="kpi-desc"><span id="kpi-highrisk">0%</span> pixels above risk threshold</p>
+          </article>
+        </div>
+
+        <!-- 2x2 Visual Comparison Grid -->
+        <div class="panels-grid">
+          <figure class="panel-card">
+            <div class="panel-img-wrap">
+              <img id="img-original" src="" alt="Resized original RGB input frame" width="448" height="448">
+            </div>
+            <figcaption>
+              <span>1. Camera Input (448×448)</span>
+              <button type="button" class="btn-secondary btn-compact zoom-btn" data-panel="original" data-title="1. Camera Input">Inspect</button>
+            </figcaption>
+          </figure>
+
+          <figure class="panel-card">
+            <div class="panel-img-wrap">
+              <img id="img-semantic" src="" alt="Predicted semantic segmentation overlay" width="448" height="448">
+            </div>
+            <figcaption>
+              <span>2. Semantic Segmentation</span>
+              <button type="button" class="btn-secondary btn-compact zoom-btn" data-panel="semantic_overlay" data-title="2. Semantic Segmentation">Inspect</button>
+            </figcaption>
+          </figure>
+
+          <figure class="panel-card">
+            <div class="panel-img-wrap">
+              <img id="img-traversability" src="" alt="Predicted terrain traversability affordance overlay" width="448" height="448">
+            </div>
+            <figcaption>
+              <span>3. Traversability Affordance</span>
+              <button type="button" class="btn-secondary btn-compact zoom-btn" data-panel="traversability_overlay" data-title="3. Traversability Affordance">Inspect</button>
+            </figcaption>
+          </figure>
+
+          <figure class="panel-card">
+            <div class="panel-img-wrap">
+              <img id="img-uncertainty" src="" alt="Predictive entropy uncertainty and risk heatmap" width="448" height="448">
+            </div>
+            <figcaption>
+              <span>4. Uncertainty / Risk Heatmap</span>
+              <button type="button" class="btn-secondary btn-compact zoom-btn" data-panel="uncertainty_overlay" data-title="4. Uncertainty / Risk Heatmap">Inspect</button>
+            </figcaption>
+          </figure>
+        </div>
+
+        <!-- Legend & Detected Classes Table -->
+        <div class="analysis-bottom">
+          <section class="legend-card" aria-labelledby="legend-heading">
+            <h3 id="legend-heading">Traversability Legend</h3>
+            <ul id="trav-legend-list" class="legend-list"></ul>
+          </section>
+
+          <section class="table-card" aria-labelledby="classes-heading">
+            <h3 id="classes-heading">Detected Terrain Classes</h3>
+            <div class="table-scroll">
+              <table class="classes-table">
+                <caption>Top semantic categories predicted in this image</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Class</th>
+                    <th scope="col">Affordance</th>
+                    <th scope="col">Pixel Share</th>
+                  </tr>
+                </thead>
+                <tbody id="classes-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Self-Supervised Visual Traversability &amp; Scene Understanding for Data-Efficient Autonomous Robots — Local Testing Console</p>
+  </footer>
+
+  <!-- Native Modal Dialog for Full-Size Image Inspection -->
+  <dialog id="zoom-dialog" aria-labelledby="zoom-dialog-title" closedby="any">
+    <div class="dialog-header">
+      <h2 id="zoom-dialog-title">Image Inspection</h2>
+      <form method="dialog">
+        <button type="submit" class="btn-secondary btn-compact">Close</button>
+      </form>
+    </div>
+    <div class="dialog-body">
+      <img id="zoom-dialog-img" src="" alt="Enlarged prediction panel" width="448" height="448">
+    </div>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
